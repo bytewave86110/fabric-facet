@@ -36,6 +36,12 @@ public final class MaterialOutlineConfigScreen extends Screen {
 		}).bounds(x, y, 310, 20).build());
 		y += 28;
 
+		addRenderableWidget(Button.builder(hoverEnabledMessage(), button -> {
+			MaterialOutlineConfig.setHoverEnabled(!MaterialOutlineConfig.hoverEnabled());
+			button.setMessage(hoverEnabledMessage());
+		}).bounds(x, y, 310, 20).build());
+		y += 28;
+
 		opacitySlider = new ValueSlider(
 				x,
 				y,
@@ -120,6 +126,10 @@ public final class MaterialOutlineConfigScreen extends Screen {
 
 	private static Component enabledMessage() {
 		return Component.literal("Outline: " + (MaterialOutlineConfig.enabled() ? "On" : "Off"));
+	}
+
+	private static Component hoverEnabledMessage() {
+		return Component.literal("Hover Outline: " + (MaterialOutlineConfig.hoverEnabled() ? "On" : "Off"));
 	}
 
 	private static String formatEdgeWidth(double value) {

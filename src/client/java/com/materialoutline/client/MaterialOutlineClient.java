@@ -4,8 +4,10 @@ import java.util.function.Predicate;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.blaze3d.platform.InputConstants;
 import org.joml.Vector3f;
 
+import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
@@ -22,6 +24,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.SlabBlock;
@@ -34,6 +37,8 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents;
@@ -49,15 +54,50 @@ public final class MaterialOutlineClient implements ClientModInitializer {
 	private static final double SURFACE_BIAS = 1.0 / 1024.0;
 	private static final double HOVER_SURFACE_BIAS = 1.0 / 256.0;
 	private static final double HOVER_FACE_EPSILON = 1.0e-3;
+	private static final int EXPERIMENTAL_OUTLINE_RADIUS = 12;
 	private static final float OUTLINE_UV = 0.5f;
+	private static final float NEUTRAL_SATURATION_THRESHOLD = 0.25f;
+	private static final float OUTLINE_SATURATION_SCALE = 0.55f;
+	private static final float MIN_OUTLINE_LUMINANCE_DELTA = 0.30f;
 	private static final Material OUTLINE_TEXTURE = new Material(Identifier.withDefaultNamespace("block/white_concrete"), true);
 	private static final ModelDebugName OUTLINE_DEBUG_NAME = () -> "material_outline:outline";
+	private static KeyMapping toggleOutlineKeyMapping;
+	private static KeyMapping toggleHoverOutlineKeyMapping;
 
 	@Override
 	public void onInitializeClient() {
 		MaterialOutlineConfig.load();
-		ModelLoadingPlugin.register(MaterialOutlineClient::registerModelModifiers);
+		registerKeyMappings();
+		if (!usesExperimentalLineOutlines()) {
+			ModelLoadingPlugin.register(MaterialOutlineClient::registerModelModifiers);
+		}
+		LevelRenderEvents.END_MAIN.register(MaterialOutlineClient::renderMaterialOutlines);
 		LevelRenderEvents.END_MAIN.register(MaterialOutlineClient::renderHoverOutline);
+		ClientTickEvents.END_CLIENT_TICK.register(MaterialOutlineClient::handleKeyMappings);
+	}
+
+	private static void registerKeyMappings() {
+		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("material_outline", "keybinds"));
+		toggleOutlineKeyMapping = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.material_outline.toggle_outline",
+				InputConstants.Type.KEYSYM,
+				InputConstants.UNKNOWN.getValue(),
+				category));
+		toggleHoverOutlineKeyMapping = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+				"key.material_outline.toggle_hover_outline",
+				InputConstants.Type.KEYSYM,
+				InputConstants.UNKNOWN.getValue(),
+				category));
+	}
+
+	private static void handleKeyMappings(Minecraft minecraft) {
+		while (toggleOutlineKeyMapping.consumeClick()) {
+			MaterialOutlineConfig.setEnabled(!MaterialOutlineConfig.enabled());
+		}
+
+		while (toggleHoverOutlineKeyMapping.consumeClick()) {
+			MaterialOutlineConfig.setHoverEnabled(!MaterialOutlineConfig.hoverEnabled());
+		}
 	}
 
 	private static void registerModelModifiers(ModelLoadingPlugin.Context context) {
@@ -95,23 +135,120 @@ public final class MaterialOutlineClient implements ClientModInitializer {
 				|| isIncludedThinFullLikeBlock(state);
 	}
 
+	private static boolean usesExperimentalLineOutlines() {
+		return true;
+	}
+
 	private static int outlineColor(BlockAndTintGetter level, BlockPos pos, BlockState state) {
 		int rgb = state.getMapColor(level, pos).col;
 		float red = ((rgb >> 16) & 0xFF) / 255.0f;
 		float green = ((rgb >> 8) & 0xFF) / 255.0f;
 		float blue = (rgb & 0xFF) / 255.0f;
-		float luminance = red * 0.2126f + green * 0.7152f + blue * 0.0722f;
-		float contrast = luminance < 0.45f ? 1.35f : 0.55f;
+		float luminance = luminance(red, green, blue);
+		float max = Math.max(red, Math.max(green, blue));
+		float min = Math.min(red, Math.min(green, blue));
+		float saturation = max == 0.0f ? 0.0f : (max - min) / max;
+		float[] outlineRgb = saturation < NEUTRAL_SATURATION_THRESHOLD
+				? neutralOutlineColor(luminance)
+				: hsvToRgb(hue(red, green, blue, max, min), saturation * OUTLINE_SATURATION_SCALE, max);
+
+		enforceLuminanceDelta(outlineRgb, luminance);
 
 		return ARGB.colorFromFloat(
 				MaterialOutlineConfig.opacity(),
-				clamp(red * contrast),
-				clamp(green * contrast),
-				clamp(blue * contrast));
+				outlineRgb[0],
+				outlineRgb[1],
+				outlineRgb[2]);
 	}
 
-	private static float clamp(float value) {
-		return Math.max(0.0f, Math.min(1.0f, value));
+	private static float luminance(float red, float green, float blue) {
+		return red * 0.2126f + green * 0.7152f + blue * 0.0722f;
+	}
+
+	private static float hue(float red, float green, float blue, float max, float min) {
+		float delta = max - min;
+
+		if (delta == 0.0f) {
+			return 0.0f;
+		}
+
+		float hue;
+
+		if (max == red) {
+			hue = ((green - blue) / delta) % 6.0f;
+		} else if (max == green) {
+			hue = (blue - red) / delta + 2.0f;
+		} else {
+			hue = (red - green) / delta + 4.0f;
+		}
+
+		hue /= 6.0f;
+		return hue < 0.0f ? hue + 1.0f : hue;
+	}
+
+	private static float[] neutralOutlineColor(float mapLuminance) {
+		if (mapLuminance < 0.5f) {
+			return new float[] {0.58f, 0.68f, 0.76f};
+		}
+
+		return new float[] {0.23f, 0.31f, 0.38f};
+	}
+
+	private static float[] hsvToRgb(float hue, float saturation, float value) {
+		float chroma = value * saturation;
+		float hueSection = hue * 6.0f;
+		float x = chroma * (1.0f - Math.abs(hueSection % 2.0f - 1.0f));
+		float match = value - chroma;
+		float red = 0.0f;
+		float green = 0.0f;
+		float blue = 0.0f;
+
+		if (hueSection < 1.0f) {
+			red = chroma;
+			green = x;
+		} else if (hueSection < 2.0f) {
+			red = x;
+			green = chroma;
+		} else if (hueSection < 3.0f) {
+			green = chroma;
+			blue = x;
+		} else if (hueSection < 4.0f) {
+			green = x;
+			blue = chroma;
+		} else if (hueSection < 5.0f) {
+			red = x;
+			blue = chroma;
+		} else {
+			red = chroma;
+			blue = x;
+		}
+
+		return new float[] {red + match, green + match, blue + match};
+	}
+
+	private static void enforceLuminanceDelta(float[] rgb, float mapLuminance) {
+		float outlineLuminance = luminance(rgb[0], rgb[1], rgb[2]);
+
+		if (Math.abs(outlineLuminance - mapLuminance) >= MIN_OUTLINE_LUMINANCE_DELTA) {
+			return;
+		}
+
+		float targetLuminance = mapLuminance < 0.5f
+				? mapLuminance + MIN_OUTLINE_LUMINANCE_DELTA
+				: mapLuminance - MIN_OUTLINE_LUMINANCE_DELTA;
+		float mix = targetLuminance > outlineLuminance
+				? (targetLuminance - outlineLuminance) / (1.0f - outlineLuminance)
+				: 1.0f - targetLuminance / outlineLuminance;
+
+		if (targetLuminance > outlineLuminance) {
+			rgb[0] += (1.0f - rgb[0]) * mix;
+			rgb[1] += (1.0f - rgb[1]) * mix;
+			rgb[2] += (1.0f - rgb[2]) * mix;
+		} else {
+			rgb[0] *= 1.0f - mix;
+			rgb[1] *= 1.0f - mix;
+			rgb[2] *= 1.0f - mix;
+		}
 	}
 
 	private static boolean touchesExteriorFace(AABB box, AABB bounds, Direction direction) {
@@ -126,7 +263,7 @@ public final class MaterialOutlineClient implements ClientModInitializer {
 	}
 
 	private static void renderHoverOutline(LevelRenderContext context) {
-		if (!MaterialOutlineConfig.enabled()) {
+		if (!MaterialOutlineConfig.hoverEnabled()) {
 			return;
 		}
 
@@ -175,6 +312,87 @@ public final class MaterialOutlineClient implements ClientModInitializer {
 		context.bufferSource().endLastBatch();
 	}
 
+	private static void renderMaterialOutlines(LevelRenderContext context) {
+		if (!usesExperimentalLineOutlines() || !MaterialOutlineConfig.enabled()) {
+			return;
+		}
+
+		Minecraft minecraft = Minecraft.getInstance();
+		ClientLevel level = minecraft.level;
+		CameraRenderState camera = context.levelState().cameraRenderState;
+
+		if (level == null || camera == null || camera.pos == null) {
+			return;
+		}
+
+		int centerX = (int) Math.floor(camera.pos.x);
+		int centerY = (int) Math.floor(camera.pos.y);
+		int centerZ = (int) Math.floor(camera.pos.z);
+		int color = breathingOutlineColor();
+		float width = MaterialOutlineConfig.hoverWidth();
+		VertexConsumer consumer = context.bufferSource().getBuffer(RenderTypes.lines());
+		BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+		BlockPos.MutableBlockPos neighborPos = new BlockPos.MutableBlockPos();
+
+		for (int y = centerY - EXPERIMENTAL_OUTLINE_RADIUS; y <= centerY + EXPERIMENTAL_OUTLINE_RADIUS; y++) {
+			for (int z = centerZ - EXPERIMENTAL_OUTLINE_RADIUS; z <= centerZ + EXPERIMENTAL_OUTLINE_RADIUS; z++) {
+				for (int x = centerX - EXPERIMENTAL_OUTLINE_RADIUS; x <= centerX + EXPERIMENTAL_OUTLINE_RADIUS; x++) {
+					pos.set(x, y, z);
+
+					if (!level.isLoaded(pos)) {
+						continue;
+					}
+
+					BlockState state = level.getBlockState(pos);
+
+					if (!shouldRenderOutline(level, pos, state)) {
+						continue;
+					}
+
+					renderBlockOutlineLines(context.poseStack(), consumer, level, pos, state, camera.pos, neighborPos, color, width);
+				}
+			}
+		}
+
+		context.bufferSource().endLastBatch();
+	}
+
+	private static void renderBlockOutlineLines(PoseStack poseStack, VertexConsumer consumer, ClientLevel level, BlockPos pos, BlockState state, Vec3 camera,
+			BlockPos.MutableBlockPos neighborPos, int color, float width) {
+		VoxelShape shape = state.getShape(level, pos);
+
+		if (shape.isEmpty()) {
+			return;
+		}
+
+		AABB bounds = shape.bounds();
+
+		shape.forAllBoxes((minX, minY, minZ, maxX, maxY, maxZ) -> {
+			AABB box = new AABB(minX, minY, minZ, maxX, maxY, maxZ);
+
+			for (Direction direction : Direction.values()) {
+				boolean isCarpet = state.getBlock() instanceof CarpetBlock;
+				boolean isCarpetTop = isCarpet && direction == Direction.UP;
+
+				if (isCarpet && !isCarpetTop) {
+					continue;
+				}
+
+				neighborPos.setWithOffset(pos, direction);
+
+				if ((isCarpetTop || Block.shouldRenderFace(state, level.getBlockState(neighborPos), direction)) && touchesExteriorFace(box, bounds, direction)) {
+					renderOutlineFaceLines(poseStack, consumer, pos, camera, box, direction, SURFACE_BIAS, color, width);
+				}
+			}
+		});
+	}
+
+	private static int breathingOutlineColor() {
+		double phase = (System.nanoTime() % 2_400_000_000L) / 2_400_000_000.0;
+		float gray = (float) (0.30 + 0.55 * (0.5 + 0.5 * Math.sin(phase * Math.PI * 2.0)));
+		return ARGB.colorFromFloat(MaterialOutlineConfig.opacity(), gray, gray, gray);
+	}
+
 	private static AABB hoverFaceBox(VoxelShape shape, Direction direction, Vec3 localHit) {
 		AABB[] bestBox = new AABB[1];
 		double[] bestDistance = {Double.MAX_VALUE};
@@ -214,60 +432,65 @@ public final class MaterialOutlineClient implements ClientModInitializer {
 	}
 
 	private static void renderHoverFace(PoseStack poseStack, VertexConsumer consumer, BlockPos pos, Vec3 camera, AABB box, Direction direction) {
-		double biasX = direction.getStepX() * HOVER_SURFACE_BIAS;
-		double biasY = direction.getStepY() * HOVER_SURFACE_BIAS;
-		double biasZ = direction.getStepZ() * HOVER_SURFACE_BIAS;
+		renderOutlineFaceLines(poseStack, consumer, pos, camera, box, direction, HOVER_SURFACE_BIAS, -1, MaterialOutlineConfig.hoverWidth());
+	}
+
+	private static void renderOutlineFaceLines(PoseStack poseStack, VertexConsumer consumer, BlockPos pos, Vec3 camera, AABB box, Direction direction,
+			double surfaceBias, int color, float width) {
+		double biasX = direction.getStepX() * surfaceBias;
+		double biasY = direction.getStepY() * surfaceBias;
+		double biasZ = direction.getStepZ() * surfaceBias;
 
 		switch (direction) {
-			case DOWN -> renderHorizontalHoverFace(poseStack, consumer, pos, camera, box, box.minY + biasY, biasX, 0.0, biasZ);
-			case UP -> renderHorizontalHoverFace(poseStack, consumer, pos, camera, box, box.maxY + biasY, biasX, 0.0, biasZ);
-			case NORTH -> renderZHoverFace(poseStack, consumer, pos, camera, box, box.minZ + biasZ, biasX, biasY, 0.0);
-			case SOUTH -> renderZHoverFace(poseStack, consumer, pos, camera, box, box.maxZ + biasZ, biasX, biasY, 0.0);
-			case WEST -> renderXHoverFace(poseStack, consumer, pos, camera, box, box.minX + biasX, 0.0, biasY, biasZ);
-			case EAST -> renderXHoverFace(poseStack, consumer, pos, camera, box, box.maxX + biasX, 0.0, biasY, biasZ);
+			case DOWN -> renderHorizontalHoverFace(poseStack, consumer, pos, camera, box, box.minY + biasY, biasX, 0.0, biasZ, color, width);
+			case UP -> renderHorizontalHoverFace(poseStack, consumer, pos, camera, box, box.maxY + biasY, biasX, 0.0, biasZ, color, width);
+			case NORTH -> renderZHoverFace(poseStack, consumer, pos, camera, box, box.minZ + biasZ, biasX, biasY, 0.0, color, width);
+			case SOUTH -> renderZHoverFace(poseStack, consumer, pos, camera, box, box.maxZ + biasZ, biasX, biasY, 0.0, color, width);
+			case WEST -> renderXHoverFace(poseStack, consumer, pos, camera, box, box.minX + biasX, 0.0, biasY, biasZ, color, width);
+			case EAST -> renderXHoverFace(poseStack, consumer, pos, camera, box, box.maxX + biasX, 0.0, biasY, biasZ, color, width);
 		}
 	}
 
-	private static void renderHorizontalHoverFace(PoseStack poseStack, VertexConsumer consumer, BlockPos pos, Vec3 camera, AABB box, double y, double biasX, double biasY, double biasZ) {
+	private static void renderHorizontalHoverFace(PoseStack poseStack, VertexConsumer consumer, BlockPos pos, Vec3 camera, AABB box, double y, double biasX, double biasY, double biasZ, int color, float width) {
 		double minX = box.minX + biasX;
 		double maxX = box.maxX + biasX;
 		double minZ = box.minZ + biasZ;
 		double maxZ = box.maxZ + biasZ;
 
-		emitHoverLine(poseStack, consumer, pos, camera, minX, y + biasY, minZ, maxX, y + biasY, minZ, 0);
-		emitHoverLine(poseStack, consumer, pos, camera, maxX, y + biasY, minZ, maxX, y + biasY, maxZ, 1);
-		emitHoverLine(poseStack, consumer, pos, camera, maxX, y + biasY, maxZ, minX, y + biasY, maxZ, 2);
-		emitHoverLine(poseStack, consumer, pos, camera, minX, y + biasY, maxZ, minX, y + biasY, minZ, 3);
+		emitOutlineLine(poseStack, consumer, pos, camera, minX, y + biasY, minZ, maxX, y + biasY, minZ, 0, color, width);
+		emitOutlineLine(poseStack, consumer, pos, camera, maxX, y + biasY, minZ, maxX, y + biasY, maxZ, 1, color, width);
+		emitOutlineLine(poseStack, consumer, pos, camera, maxX, y + biasY, maxZ, minX, y + biasY, maxZ, 2, color, width);
+		emitOutlineLine(poseStack, consumer, pos, camera, minX, y + biasY, maxZ, minX, y + biasY, minZ, 3, color, width);
 	}
 
-	private static void renderZHoverFace(PoseStack poseStack, VertexConsumer consumer, BlockPos pos, Vec3 camera, AABB box, double z, double biasX, double biasY, double biasZ) {
+	private static void renderZHoverFace(PoseStack poseStack, VertexConsumer consumer, BlockPos pos, Vec3 camera, AABB box, double z, double biasX, double biasY, double biasZ, int color, float width) {
 		double minX = box.minX + biasX;
 		double maxX = box.maxX + biasX;
 		double minY = box.minY + biasY;
 		double maxY = box.maxY + biasY;
 
-		emitHoverLine(poseStack, consumer, pos, camera, minX, minY, z + biasZ, maxX, minY, z + biasZ, 0);
-		emitHoverLine(poseStack, consumer, pos, camera, maxX, minY, z + biasZ, maxX, maxY, z + biasZ, 1);
-		emitHoverLine(poseStack, consumer, pos, camera, maxX, maxY, z + biasZ, minX, maxY, z + biasZ, 2);
-		emitHoverLine(poseStack, consumer, pos, camera, minX, maxY, z + biasZ, minX, minY, z + biasZ, 3);
+		emitOutlineLine(poseStack, consumer, pos, camera, minX, minY, z + biasZ, maxX, minY, z + biasZ, 0, color, width);
+		emitOutlineLine(poseStack, consumer, pos, camera, maxX, minY, z + biasZ, maxX, maxY, z + biasZ, 1, color, width);
+		emitOutlineLine(poseStack, consumer, pos, camera, maxX, maxY, z + biasZ, minX, maxY, z + biasZ, 2, color, width);
+		emitOutlineLine(poseStack, consumer, pos, camera, minX, maxY, z + biasZ, minX, minY, z + biasZ, 3, color, width);
 	}
 
-	private static void renderXHoverFace(PoseStack poseStack, VertexConsumer consumer, BlockPos pos, Vec3 camera, AABB box, double x, double biasX, double biasY, double biasZ) {
+	private static void renderXHoverFace(PoseStack poseStack, VertexConsumer consumer, BlockPos pos, Vec3 camera, AABB box, double x, double biasX, double biasY, double biasZ, int color, float width) {
 		double minY = box.minY + biasY;
 		double maxY = box.maxY + biasY;
 		double minZ = box.minZ + biasZ;
 		double maxZ = box.maxZ + biasZ;
 
-		emitHoverLine(poseStack, consumer, pos, camera, x + biasX, minY, minZ, x + biasX, minY, maxZ, 0);
-		emitHoverLine(poseStack, consumer, pos, camera, x + biasX, minY, maxZ, x + biasX, maxY, maxZ, 1);
-		emitHoverLine(poseStack, consumer, pos, camera, x + biasX, maxY, maxZ, x + biasX, maxY, minZ, 2);
-		emitHoverLine(poseStack, consumer, pos, camera, x + biasX, maxY, minZ, x + biasX, minY, minZ, 3);
+		emitOutlineLine(poseStack, consumer, pos, camera, x + biasX, minY, minZ, x + biasX, minY, maxZ, 0, color, width);
+		emitOutlineLine(poseStack, consumer, pos, camera, x + biasX, minY, maxZ, x + biasX, maxY, maxZ, 1, color, width);
+		emitOutlineLine(poseStack, consumer, pos, camera, x + biasX, maxY, maxZ, x + biasX, maxY, minZ, 2, color, width);
+		emitOutlineLine(poseStack, consumer, pos, camera, x + biasX, maxY, minZ, x + biasX, minY, minZ, 3, color, width);
 	}
 
-	private static void emitHoverLine(PoseStack poseStack, VertexConsumer consumer, BlockPos pos, Vec3 camera,
+	private static void emitOutlineLine(PoseStack poseStack, VertexConsumer consumer, BlockPos pos, Vec3 camera,
 			double x1, double y1, double z1,
 			double x2, double y2, double z2,
-			int colorIndex) {
+			int colorIndex, int color, float width) {
 		float startX = (float) (pos.getX() + x1 - camera.x);
 		float startY = (float) (pos.getY() + y1 - camera.y);
 		float startZ = (float) (pos.getZ() + z1 - camera.z);
@@ -283,9 +506,8 @@ public final class MaterialOutlineClient implements ClientModInitializer {
 		}
 
 		Vector3f normal = new Vector3f(deltaX, deltaY, deltaZ).normalize();
-		int startColor = hoverColor(colorIndex);
-		int endColor = hoverColor(colorIndex + 1);
-		float width = MaterialOutlineConfig.hoverWidth();
+		int startColor = color == -1 ? hoverColor(colorIndex) : color;
+		int endColor = color == -1 ? hoverColor(colorIndex + 1) : color;
 
 		consumer.addVertex(poseStack.last(), startX, startY, startZ)
 				.setColor(startColor)
@@ -323,6 +545,10 @@ public final class MaterialOutlineClient implements ClientModInitializer {
 		}
 
 		private void emitOutlineQuads(QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, BlockState state, Predicate<Direction> cullTest) {
+			if (usesExperimentalLineOutlines()) {
+				return;
+			}
+
 			if (!MaterialOutlineConfig.enabled() || !shouldRenderOutline(level, pos, state)) {
 				return;
 			}
