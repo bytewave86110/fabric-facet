@@ -15,7 +15,7 @@ public final class MaterialOutlineConfig {
 	public static final boolean DEFAULT_ENABLED = true;
 	public static final boolean DEFAULT_HOVER_ENABLED = true;
 	public static final float DEFAULT_OPACITY = 0.75f;
-	public static final double DEFAULT_EDGE_WIDTH = 1.0 / 16.0;
+	public static final double DEFAULT_EDGE_WIDTH = 1.0 / 32.0;
 	public static final float DEFAULT_HOVER_OPACITY = 1.0f;
 	public static final float DEFAULT_HOVER_WIDTH = 3.0f;
 	public static final float MIN_HOVER_WIDTH = 1.0f;
@@ -24,7 +24,7 @@ public final class MaterialOutlineConfig {
 	public static final double MAX_EDGE_WIDTH = 0.30;
 	private static final double STORED_MIN_EDGE_WIDTH = 1.0 / 128.0;
 	private static final float OLD_DEFAULT_OPACITY = 0.8f;
-	private static final double OLD_DEFAULT_EDGE_WIDTH = 1.0 / 32.0;
+	private static final double OLD_DEFAULT_EDGE_WIDTH = 1.0 / 16.0;
 
 	private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("material_outline.properties");
 	private static boolean enabled = DEFAULT_ENABLED;
@@ -95,7 +95,7 @@ public final class MaterialOutlineConfig {
 	}
 
 	public static double minEdgeWidth() {
-		return 1.0 / textureResolution;
+		return 0.5 / textureResolution;
 	}
 
 	public static double maxEdgeWidth() {

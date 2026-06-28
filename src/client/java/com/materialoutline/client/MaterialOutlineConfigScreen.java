@@ -25,22 +25,23 @@ public final class MaterialOutlineConfigScreen extends Screen {
 	protected void init() {
 		int centerX = this.width / 2;
 		int x = centerX - 155;
-		int y = Math.max(20, this.height / 6 - 20);
+		int rowGap = 22;
+		int y = Math.max(10, this.height / 6 - 30);
 
 		addRenderableOnly(new StringWidget(x, y, 310, 20, this.title, this.font));
-		y += 28;
+		y += rowGap;
 
 		addRenderableWidget(Button.builder(enabledMessage(), button -> {
 			MaterialOutlineConfig.setEnabled(!MaterialOutlineConfig.enabled());
 			button.setMessage(enabledMessage());
 		}).bounds(x, y, 310, 20).build());
-		y += 28;
+		y += rowGap;
 
 		addRenderableWidget(Button.builder(hoverEnabledMessage(), button -> {
 			MaterialOutlineConfig.setHoverEnabled(!MaterialOutlineConfig.hoverEnabled());
 			button.setMessage(hoverEnabledMessage());
 		}).bounds(x, y, 310, 20).build());
-		y += 28;
+		y += rowGap;
 
 		opacitySlider = new ValueSlider(
 				x,
@@ -58,7 +59,7 @@ public final class MaterialOutlineConfigScreen extends Screen {
 			MaterialOutlineConfig.resetOpacity();
 			opacitySlider.setActualValue(MaterialOutlineConfig.opacity());
 		}).bounds(x + 230, y, 80, 20).build());
-		y += 28;
+		y += rowGap;
 
 		edgeWidthSlider = new ValueSlider(
 				x,
@@ -77,7 +78,7 @@ public final class MaterialOutlineConfigScreen extends Screen {
 			MaterialOutlineConfig.resetEdgeWidth();
 			edgeWidthSlider.setActualValue(MaterialOutlineConfig.effectiveEdgeWidth());
 		}).bounds(x + 230, y, 80, 20).build());
-		y += 28;
+		y += rowGap;
 
 		hoverOpacitySlider = new ValueSlider(
 				x,
@@ -95,7 +96,7 @@ public final class MaterialOutlineConfigScreen extends Screen {
 			MaterialOutlineConfig.resetHoverOpacity();
 			hoverOpacitySlider.setActualValue(MaterialOutlineConfig.hoverOpacity());
 		}).bounds(x + 230, y, 80, 20).build());
-		y += 28;
+		y += rowGap;
 
 		hoverWidthSlider = new ValueSlider(
 				x,
@@ -114,7 +115,7 @@ public final class MaterialOutlineConfigScreen extends Screen {
 			MaterialOutlineConfig.resetHoverWidth();
 			hoverWidthSlider.setActualValue(MaterialOutlineConfig.hoverWidth());
 		}).bounds(x + 230, y, 80, 20).build());
-		y += 36;
+		y += 30;
 
 		addRenderableWidget(Button.builder(Component.literal("Done"), button -> onClose()).bounds(centerX - 100, y, 200, 20).build());
 	}
