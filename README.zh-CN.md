@@ -23,3 +23,7 @@ Facet 是一个用于辅助方块计数的 Minecraft 客户端 Mod。它会为�
 - 目标方块彩虹描边开关
 - 全体方块描边开关
 - 方块距离计数 HUD 开关
+
+## 许可证
+
+Facet 使用 [MIT License](./LICENSE) 开源。

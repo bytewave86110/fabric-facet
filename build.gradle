@@ -86,6 +86,12 @@ versionConfigs.each { projectPath, cfg ->
 			it.options.release = 25
 		}
 
+		tasks.withType(Jar).configureEach {
+			from(rootProject.file("LICENSE")) {
+				into("META-INF")
+			}
+		}
+
 		tasks.matching { it.name == "remapJar" }.configureEach {
 			archiveVersion.set("${rootProject.mod_version}-${cfg.minecraftVersion}")
 		}

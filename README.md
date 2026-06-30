@@ -23,3 +23,7 @@ To make counting more readable, Facet also provides a three-axis block-count HUD
 - Toggle targeted-block rainbow outline
 - Toggle all block outlines
 - Toggle block distance HUD
+
+## License
+
+Facet is licensed under the [MIT License](./LICENSE).
