@@ -1,4 +1,4 @@
-package com.materialoutline.client;
+package com.facet.client;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -11,9 +11,10 @@ import net.minecraft.client.Minecraft;
 
 import net.fabricmc.loader.api.FabricLoader;
 
-public final class MaterialOutlineConfig {
+public final class FacetConfig {
 	public static final boolean DEFAULT_ENABLED = true;
 	public static final boolean DEFAULT_HOVER_ENABLED = true;
+	public static final boolean DEFAULT_DISTANCE_PATH_VISIBLE = true;
 	public static final float DEFAULT_OPACITY = 0.75f;
 	public static final double DEFAULT_EDGE_WIDTH = 1.0 / 32.0;
 	public static final float DEFAULT_HOVER_OPACITY = 1.0f;
@@ -26,16 +27,17 @@ public final class MaterialOutlineConfig {
 	private static final float OLD_DEFAULT_OPACITY = 0.8f;
 	private static final double OLD_DEFAULT_EDGE_WIDTH = 1.0 / 16.0;
 
-	private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("material_outline.properties");
+	private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("facet.properties");
 	private static boolean enabled = DEFAULT_ENABLED;
 	private static boolean hoverEnabled = DEFAULT_HOVER_ENABLED;
+	private static boolean distancePathVisible = DEFAULT_DISTANCE_PATH_VISIBLE;
 	private static float opacity = DEFAULT_OPACITY;
 	private static double edgeWidth = DEFAULT_EDGE_WIDTH;
 	private static float hoverOpacity = DEFAULT_HOVER_OPACITY;
 	private static float hoverWidth = DEFAULT_HOVER_WIDTH;
 	private static int textureResolution = 16;
 
-	private MaterialOutlineConfig() {
+	private FacetConfig() {
 	}
 
 	public static void load() {
@@ -50,6 +52,7 @@ public final class MaterialOutlineConfig {
 
 		enabled = Boolean.parseBoolean(properties.getProperty("enabled", Boolean.toString(DEFAULT_ENABLED)));
 		hoverEnabled = Boolean.parseBoolean(properties.getProperty("hoverEnabled", Boolean.toString(DEFAULT_HOVER_ENABLED)));
+		distancePathVisible = Boolean.parseBoolean(properties.getProperty("distancePathVisible", Boolean.toString(DEFAULT_DISTANCE_PATH_VISIBLE)));
 		opacity = clampFloat(parseFloat(properties.getProperty("opacity", Float.toString(DEFAULT_OPACITY)), DEFAULT_OPACITY), 0.0f, 1.0f);
 		edgeWidth = clampDouble(parseDouble(properties.getProperty("edgeWidth", Double.toString(DEFAULT_EDGE_WIDTH)), DEFAULT_EDGE_WIDTH), STORED_MIN_EDGE_WIDTH, MAX_EDGE_WIDTH);
 		hoverOpacity = clampFloat(parseFloat(properties.getProperty("hoverOpacity", Float.toString(DEFAULT_HOVER_OPACITY)), DEFAULT_HOVER_OPACITY), 0.0f, 1.0f);
@@ -74,6 +77,10 @@ public final class MaterialOutlineConfig {
 		return hoverEnabled;
 	}
 
+	public static boolean distancePathVisible() {
+		return distancePathVisible;
+	}
+
 	public static float opacity() {
 		return opacity;
 	}
@@ -91,7 +98,7 @@ public final class MaterialOutlineConfig {
 	}
 
 	public static double effectiveEdgeWidth() {
-		return snapEdgeWidth(edgeWidth);
+		return clampEdgeWidth(edgeWidth);
 	}
 
 	public static double minEdgeWidth() {
@@ -99,8 +106,7 @@ public final class MaterialOutlineConfig {
 	}
 
 	public static double maxEdgeWidth() {
-		double step = minEdgeWidth();
-		return Math.max(step, Math.floor(MAX_EDGE_WIDTH / step) * step);
+		return Math.max(minEdgeWidth(), MAX_EDGE_WIDTH);
 	}
 
 	public static int textureResolution() {
@@ -113,7 +119,7 @@ public final class MaterialOutlineConfig {
 		}
 
 		textureResolution = value;
-		double clampedEdgeWidth = snapEdgeWidth(edgeWidth);
+		double clampedEdgeWidth = clampEdgeWidth(edgeWidth);
 
 		if (Double.compare(edgeWidth, clampedEdgeWidth) != 0) {
 			edgeWidth = clampedEdgeWidth;
@@ -131,6 +137,11 @@ public final class MaterialOutlineConfig {
 		save();
 	}
 
+	public static void setDistancePathVisible(boolean value) {
+		distancePathVisible = value;
+		save();
+	}
+
 	public static void setOpacity(float value) {
 		opacity = clampFloat(value, 0.0f, 1.0f);
 		saveAndRebuildChunks();
@@ -141,7 +152,7 @@ public final class MaterialOutlineConfig {
 	}
 
 	public static void setEdgeWidth(double value) {
-		edgeWidth = snapEdgeWidth(value);
+		edgeWidth = clampEdgeWidth(value);
 		saveAndRebuildChunks();
 	}
 
@@ -176,6 +187,7 @@ public final class MaterialOutlineConfig {
 		Properties properties = new Properties();
 		properties.setProperty("enabled", Boolean.toString(enabled));
 		properties.setProperty("hoverEnabled", Boolean.toString(hoverEnabled));
+		properties.setProperty("distancePathVisible", Boolean.toString(distancePathVisible));
 		properties.setProperty("opacity", Float.toString(opacity));
 		properties.setProperty("edgeWidth", Double.toString(edgeWidth));
 		properties.setProperty("hoverOpacity", Float.toString(hoverOpacity));
@@ -185,7 +197,7 @@ public final class MaterialOutlineConfig {
 			Files.createDirectories(CONFIG_PATH.getParent());
 
 			try (OutputStream output = Files.newOutputStream(CONFIG_PATH)) {
-				properties.store(output, "Material Outline client settings");
+				properties.store(output, "Facet client settings");
 			}
 		} catch (IOException ignored) {
 		}
@@ -194,9 +206,7 @@ public final class MaterialOutlineConfig {
 	private static void rebuildChunks() {
 		Minecraft minecraft = Minecraft.getInstance();
 
-		if (minecraft.level != null) {
-			minecraft.levelRenderer.allChanged();
-		}
+		FacetMcBridge.rebuildChunks(minecraft);
 	}
 
 	private static float parseFloat(String value, float fallback) {
@@ -233,12 +243,8 @@ public final class MaterialOutlineConfig {
 		return Math.max(min, Math.min(max, value));
 	}
 
-	private static double snapEdgeWidth(double value) {
-		double step = minEdgeWidth();
-		double max = maxEdgeWidth();
-		double clamped = clampDouble(value, step, max);
-		double snapped = Math.round(clamped / step) * step;
-		return clampDouble(snapped, step, max);
+	private static double clampEdgeWidth(double value) {
+		return clampDouble(value, minEdgeWidth(), maxEdgeWidth());
 	}
 
 	private static float snapHoverWidth(double value) {

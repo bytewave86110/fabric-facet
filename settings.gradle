@@ -9,4 +9,7 @@ pluginManagement {
 	}
 }
 
-rootProject.name = 'fabric-material-outline'
+rootProject.name = 'facet'
+
+include 'versions:v26_1'
+include 'versions:v26_2'

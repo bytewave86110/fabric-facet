@@ -1,52 +1,111 @@
 plugins {
-	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'base'
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
 }
 
-version = project.mod_version
-group = project.maven_group
+def versionConfigs = [
+		":versions:v26_1": [
+				minecraftVersion: findProperty("minecraft_version_26_1"),
+				fabricApiVersion: findProperty("fabric_api_version_26_1"),
+				lifecycleEventsVersion: findProperty("lifecycle_events_version_26_1"),
+				minecraftDependency: "~26.1",
+		],
+		":versions:v26_2": [
+				minecraftVersion: findProperty("minecraft_version_26_2"),
+				fabricApiVersion: findProperty("fabric_api_version_26_2"),
+				lifecycleEventsVersion: findProperty("lifecycle_events_version_26_2"),
+				minecraftDependency: "~26.2",
+		],
+]
 
-base {
-	archivesName = project.archives_base_name
-}
+allprojects {
+	group = rootProject.maven_group
 
-repositories {
-	maven {
-		name = "Terraformers"
-		url = "https://maven.terraformersmc.com/"
+	repositories {
+		maven {
+			name = "Fabric"
+			url = "https://maven.fabricmc.net/"
+		}
+		maven {
+			name = "Terraformers"
+			url = "https://maven.terraformersmc.com/"
+		}
+		mavenCentral()
 	}
 }
 
-loom {
-	splitEnvironmentSourceSets()
+versionConfigs.each { projectPath, cfg ->
+	project(projectPath) {
+		apply plugin: "net.fabricmc.fabric-loom"
 
-	mods {
-		"material_outline" {
-			sourceSet sourceSets.client
+		version = rootProject.mod_version
+
+		base {
+			archivesName = rootProject.archives_base_name
+		}
+
+		loom {
+			splitEnvironmentSourceSets()
+
+			mods {
+				"facet" {
+					sourceSet sourceSets.client
+				}
+			}
+		}
+
+		sourceSets {
+			client {
+				java.setSrcDirs([rootProject.file("src/shared/java"), file("src/client/java")])
+				resources.setSrcDirs([rootProject.file("src/shared/resources"), file("src/client/resources")])
+			}
+		}
+
+		dependencies {
+			minecraft "com.mojang:minecraft:${cfg.minecraftVersion}"
+			implementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+			implementation "net.fabricmc.fabric-api:fabric-api:${cfg.fabricApiVersion}"
+			implementation "net.fabricmc.fabric-api:fabric-lifecycle-events-v1:${cfg.lifecycleEventsVersion}"
+			implementation "com.terraformersmc:modmenu:${rootProject.modmenu_version}"
+		}
+
+		tasks.withType(ProcessResources).configureEach {
+			inputs.property "version", rootProject.mod_version
+			inputs.property "loader_version", rootProject.loader_version
+			inputs.property "minecraft_dependency", cfg.minecraftDependency
+
+			filesMatching("fabric.mod.json") {
+				expand(
+						"version": rootProject.mod_version,
+						"loader_version": rootProject.loader_version,
+						"minecraft_dependency": cfg.minecraftDependency)
+			}
+		}
+
+		tasks.withType(JavaCompile).configureEach {
+			it.options.release = 25
+		}
+
+		tasks.matching { it.name == "remapJar" }.configureEach {
+			archiveVersion.set("${rootProject.mod_version}-mc${cfg.minecraftVersion}")
+		}
+
+		tasks.matching { it.name == "jar" }.configureEach {
+			archiveVersion.set("${rootProject.mod_version}-mc${cfg.minecraftVersion}")
+		}
+
+		tasks.matching { it.name == "sourcesJar" }.configureEach {
+			archiveVersion.set("${rootProject.mod_version}-mc${cfg.minecraftVersion}")
+		}
+
+		java {
+			withSourcesJar()
+			sourceCompatibility = JavaVersion.VERSION_25
+			targetCompatibility = JavaVersion.VERSION_25
 		}
 	}
 }
 
-dependencies {
-	minecraft "com.mojang:minecraft:${project.minecraft_version}"
-	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
-	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
-	implementation "com.terraformersmc:modmenu:${project.modmenu_version}"
-}
-
-processResources {
-	inputs.property "version", project.version
-
-	filesMatching("fabric.mod.json") {
-		expand "version": project.version
-	}
-}
-
-tasks.withType(JavaCompile).configureEach {
-	it.options.release = 25
-}
-
-java {
-	withSourcesJar()
-	sourceCompatibility = JavaVersion.VERSION_25
-	targetCompatibility = JavaVersion.VERSION_25
+tasks.named("build") {
+	dependsOn versionConfigs.keySet().collect { "${it}:build" }
 }

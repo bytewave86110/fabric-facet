@@ -15,17 +15,17 @@ in vec3 cameraRelativePosition;
 
 out vec4 fragColor;
 
-const float MATERIAL_OUTLINE_LIGHT_RADIUS = 15.0;
-const float MATERIAL_OUTLINE_LIGHT_BOOST = 0.18;
+const float FACET_LIGHT_RADIUS = 15.0;
+const float FACET_LIGHT_BOOST = 0.18;
 
-bool isMaterialOutline() {
+bool isFacetOutline() {
     return rawVertexColor.a < 0.999;
 }
 
-vec4 materialOutlineColor() {
+vec4 facetOutlineColor() {
     float distanceToPlayer = length(cameraRelativePosition.xz);
-    float boost = 1.0 - smoothstep(0.0, MATERIAL_OUTLINE_LIGHT_RADIUS, distanceToPlayer);
-    vec3 color = mix(rawVertexColor.rgb, vec3(1.0), boost * MATERIAL_OUTLINE_LIGHT_BOOST);
+    float boost = 1.0 - smoothstep(0.0, FACET_LIGHT_RADIUS, distanceToPlayer);
+    vec3 color = mix(rawVertexColor.rgb, vec3(1.0), boost * FACET_LIGHT_BOOST);
     return vec4(color, rawVertexColor.a);
 }
 
@@ -103,8 +103,8 @@ vec4 sampleRGSS(sampler2D source, vec2 uv, vec2 pixelSize) {
 
 void main() {
     vec4 color;
-    if (isMaterialOutline()) {
-        color = materialOutlineColor();
+    if (isFacetOutline()) {
+        color = facetOutlineColor();
     } else {
         color = (UseRgss == 1 ? sampleRGSS(Sampler0, texCoord0, 1.0f / TextureSize) : sampleNearest(Sampler0, texCoord0, 1.0f / TextureSize)) * vertexColor;
     }
