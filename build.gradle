@@ -87,15 +87,15 @@ versionConfigs.each { projectPath, cfg ->
 		}
 
 		tasks.matching { it.name == "remapJar" }.configureEach {
-			archiveVersion.set("${rootProject.mod_version}-mc${cfg.minecraftVersion}")
+			archiveVersion.set("${rootProject.mod_version}-${cfg.minecraftVersion}")
 		}
 
 		tasks.matching { it.name == "jar" }.configureEach {
-			archiveVersion.set("${rootProject.mod_version}-mc${cfg.minecraftVersion}")
+			archiveVersion.set("${rootProject.mod_version}-${cfg.minecraftVersion}")
 		}
 
 		tasks.matching { it.name == "sourcesJar" }.configureEach {
-			archiveVersion.set("${rootProject.mod_version}-mc${cfg.minecraftVersion}")
+			archiveVersion.set("${rootProject.mod_version}-${cfg.minecraftVersion}")
 		}
 
 		java {
