@@ -20,7 +20,7 @@ Facet の目的はシンプルです。ブロックを数えやすくしつつ�
 
 ## スクリーンショット
 
-![Facet Minecraft ブロック数カウントとアウトライン補助 Mod のスクリーンショット](./doc/image/screenshot.jpg)
+![Facet Minecraft ブロック数カウントとアウトライン補助 Mod のスクリーンショット](https://github.com/user-attachments/assets/e8ee53a9-b4e5-4eed-8d15-d981b1e03889)
 
 ## キー割り当て
 

@@ -20,7 +20,7 @@ Facet 的开发初衷很简单：让数方块更清楚，同时不牺牲玩家�
 
 ## 截图
 
-![Facet Minecraft 方块计数与描边辅助 Mod 截图](./doc/image/screenshot.jpg)
+![Facet Minecraft 方块计数与描边辅助 Mod 截图](https://github.com/user-attachments/assets/e8ee53a9-b4e5-4eed-8d15-d981b1e03889)
 
 ## 按键绑定
 

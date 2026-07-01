@@ -20,7 +20,7 @@ When you need a counting view, use key bindings to toggle all block outlines, th
 
 ## Screenshot
 
-![Facet Minecraft block counting and outline mod screenshot](./doc/image/screenshot.jpg)
+![Facet Minecraft block counting and outline mod screenshot](https://github.com/user-attachments/assets/e8ee53a9-b4e5-4eed-8d15-d981b1e03889)
 
 ## Key Bindings
 
