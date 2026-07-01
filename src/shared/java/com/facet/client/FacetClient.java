@@ -87,8 +87,8 @@ public final class FacetClient implements ClientModInitializer {
 		if (!usesExperimentalLineOutlines()) {
 			ModelLoadingPlugin.register(FacetClient::registerModelModifiers);
 		}
-		LevelRenderEvents.END_MAIN.register(FacetClient::renderHoverOutline);
-		LevelRenderEvents.END_MAIN.register(FacetClient::renderDistancePath);
+		LevelRenderEvents.COLLECT_SUBMITS.register(FacetClient::renderHoverOutline);
+		LevelRenderEvents.COLLECT_SUBMITS.register(FacetClient::renderDistancePath);
 		HudElementRegistry.attachElementAfter(VanillaHudElements.CROSSHAIR, DISTANCE_HUD_ID, FacetClient::renderDistanceHud);
 		ClientTickEvents.END_CLIENT_TICK.register(FacetClient::handleKeyMappings);
 	}
